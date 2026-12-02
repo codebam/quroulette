@@ -59,6 +59,10 @@ interface CustomDareRow {
   added_by: string;
 }
 
+const EMPTY_LOBBY_KEYBOARD: InlineKeyboardMarkup = {
+  inline_keyboard: [[{ text: "🔫 Join", callback_data: "join" }]],
+};
+
 const LOBBY_KEYBOARD: InlineKeyboardMarkup = {
   inline_keyboard: [
     [
@@ -67,6 +71,10 @@ const LOBBY_KEYBOARD: InlineKeyboardMarkup = {
     ],
   ],
 };
+
+function lobbyKeyboard(playerCount: number): InlineKeyboardMarkup {
+  return playerCount > 0 ? LOBBY_KEYBOARD : EMPTY_LOBBY_KEYBOARD;
+}
 
 const PLAY_AGAIN_KEYBOARD: InlineKeyboardMarkup = {
   inline_keyboard: [[{ text: "🔄 Play Again", callback_data: "newgame" }]],
@@ -427,7 +435,7 @@ export class RouletteRoomDO extends DurableObject<Env> {
       this.env,
       chat.id,
       text,
-      LOBBY_KEYBOARD,
+      lobbyKeyboard(0),
     );
 
     this.ctx.storage.sql.exec(
@@ -508,7 +516,7 @@ export class RouletteRoomDO extends DurableObject<Env> {
       chat.id,
       state.game_message_id ?? sourceMessageId,
       text,
-      LOBBY_KEYBOARD,
+      lobbyKeyboard(players.length),
     );
 
     this.ctx.storage.sql.exec(
@@ -570,7 +578,7 @@ export class RouletteRoomDO extends DurableObject<Env> {
       chat.id,
       state.game_message_id ?? sourceMessageId,
       text,
-      LOBBY_KEYBOARD,
+      lobbyKeyboard(nextPlayers.length),
     );
 
     this.ctx.storage.sql.exec(
@@ -618,7 +626,7 @@ export class RouletteRoomDO extends DurableObject<Env> {
             state.chat_id,
             state.game_message_id,
             text,
-            LOBBY_KEYBOARD,
+            lobbyKeyboard(players.length),
           );
           await this.ctx.storage.setAlarm(Date.now() + 5_000);
           return;
