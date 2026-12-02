@@ -1,0 +1,17 @@
+export const DEFAULT_DARES: readonly string[] = [
+  "Drop a mild hot take.",
+  "Post the last song you listened to.",
+  "Next 3 messages: emojis only.",
+  "Recommend something you watched, read, or played recently.",
+  "What's the last thing you ate, and was it worth it?",
+  "Tell the chat one genuinely unpopular opinion you hold.",
+  "Send a GIF for your current mood.",
+  "What's a petty hill you're willing to die on?",
+  "Next 3 messages in all lowercase with no punctuation.",
+  "Name a popular movie, show, or game you just couldn't get into.",
+  "Share a random weird fact or Wikipedia rabbit hole you remember.",
+  "Rate your day so far out of 10 with zero context.",
+  "Name a food combo you like that other people find weird.",
+  "Drink a glass of water right now.",
+  "Give the last person who spoke a sincere compliment.",
+];

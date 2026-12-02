@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "quroulette",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-02-01",
+  "workers_dev": true,
+  "routes": [
+    {
+      "pattern": "quroulette.codebam.ca",
+      "custom_domain": true
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ROULETTE_ROOM",
+        "class_name": "RouletteRoomDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RouletteRoomDO"]
+    }
+  ],
+  "vars": {
+    "QUFLIP_API_URL": "https://quflip.codebam.ca"
+  }
+}
