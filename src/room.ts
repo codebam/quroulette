@@ -26,7 +26,10 @@ import type {
 interface LobbyPlayer {
   id: number;
   name: string;
+  joinedAt?: number;
 }
+
+const REJOIN_COOLDOWN_MS = 60_000;
 
 interface RoomState {
   mode: PunishmentMode;
@@ -238,7 +241,17 @@ export class RouletteRoomDO extends DurableObject<Env> {
     const lines: string[] = [header];
 
     if (count > 0) {
-      const names = players.map((p) => escapeHtml(p.name)).join(", ");
+      const counts = new Map<number, { name: string; n: number }>();
+      for (const p of players) {
+        const cur = counts.get(p.id);
+        if (cur) cur.n += 1;
+        else counts.set(p.id, { name: p.name, n: 1 });
+      }
+      const names = [...counts.values()]
+        .map(({ name, n }) =>
+          n > 1 ? `${escapeHtml(name)} (×${n})` : escapeHtml(name),
+        )
+        .join(", ");
       lines.push("", `<b>In:</b> ${names}`);
     }
 
@@ -362,6 +375,7 @@ export class RouletteRoomDO extends DurableObject<Env> {
       case "mode":
         await this.handleMode(chat, args);
         break;
+      case "set_minimum_players":
       case "min":
         await this.handleMinPlayers(chat, args);
         break;
@@ -388,8 +402,8 @@ export class RouletteRoomDO extends DurableObject<Env> {
       `<b>Quantum Roulette</b> (min ${state.min_players} · ${state.countdown_seconds}s countdown · <code>${state.mode}</code>)`,
       "",
       "/newgame — open a lobby",
-      "/join · /leave — enter or exit the round",
-      "/min 2-50 — minimum players to trigger countdown",
+      "/join · /leave — enter or exit (rejoin after 60s for extra slot)",
+      "/set_minimum_players 2-50 — minimum entries to start countdown",
       "/countdown 5-120 — countdown seconds before firing",
       "/mode dare|mute|kick — loser fate",
       "/dares · /adddare &lt;text&gt; — custom dares",
@@ -453,14 +467,26 @@ export class RouletteRoomDO extends DurableObject<Env> {
     }
 
     const players = this.parsePlayers(state.players);
-    if (players.some((p) => p.id === user.id)) {
-      if (callbackQueryId) {
-        await answerCallbackQuery(this.env, callbackQueryId, "You're already in.");
+    const now = Date.now();
+    let lastJoinedAt = 0;
+    for (const p of players) {
+      if (p.id === user.id) {
+        lastJoinedAt = Math.max(lastJoinedAt, p.joinedAt ?? 0);
       }
-      return;
+    }
+    if (lastJoinedAt > 0) {
+      const elapsed = now - lastJoinedAt;
+      if (elapsed < REJOIN_COOLDOWN_MS) {
+        const waitSec = Math.ceil((REJOIN_COOLDOWN_MS - elapsed) / 1000);
+        const notice = `Wait ${waitSec}s to join again.`;
+        if (callbackQueryId) {
+          await answerCallbackQuery(this.env, callbackQueryId, notice);
+        }
+        return;
+      }
     }
 
-    players.push({ id: user.id, name: getUserDisplayName(user) });
+    players.push({ id: user.id, name: getUserDisplayName(user), joinedAt: now });
 
     let fireAt = state.fire_at;
     if (fireAt === null && players.length >= state.min_players) {
@@ -604,7 +630,13 @@ export class RouletteRoomDO extends DurableObject<Env> {
     }
 
     const victim = players[victimIndex];
-    const survivors = players.filter((_, i) => i !== victimIndex);
+    const uniquePlayers = new Map<number, LobbyPlayer>();
+    for (const p of players) {
+      uniquePlayers.set(p.id, p);
+    }
+    const survivors = [...uniquePlayers.values()].filter(
+      (p) => p.id !== victim.id,
+    );
 
     this.ctx.storage.sql.exec(
       `UPDATE room_state
@@ -618,7 +650,7 @@ export class RouletteRoomDO extends DurableObject<Env> {
       players.length,
     );
 
-    for (const p of players) {
+    for (const p of uniquePlayers.values()) {
       this.recordPlayerOutcome(p, p.id === victim.id);
     }
 
@@ -721,7 +753,7 @@ export class RouletteRoomDO extends DurableObject<Env> {
       await sendMessage(
         this.env,
         chat.id,
-        `Min players: <b>${state.min_players}</b> (<code>/min 2-50</code>)`,
+        `Min players: <b>${state.min_players}</b> (<code>/set_minimum_players 2-50</code>)`,
       );
       return;
     }
