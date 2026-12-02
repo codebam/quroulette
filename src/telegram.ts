@@ -5,17 +5,22 @@ interface TelegramApiResponse<T = unknown> {
   result?: T;
   error_code?: number;
   description?: string;
+  parameters?: {
+    retry_after?: number;
+  };
 }
 
 export class TelegramApiError extends Error {
   errorCode: number;
   description: string;
+  retryAfter?: number;
 
-  constructor(errorCode: number, description: string) {
+  constructor(errorCode: number, description: string, retryAfter?: number) {
     super(`Telegram API error ${errorCode}: ${description}`);
     this.name = "TelegramApiError";
     this.errorCode = errorCode;
     this.description = description;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -41,6 +46,7 @@ async function telegramCall<T = unknown>(
     throw new TelegramApiError(
       data.error_code ?? response.status,
       data.description ?? "Unknown Telegram API error",
+      data.parameters?.retry_after,
     );
   }
 

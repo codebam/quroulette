@@ -5,6 +5,7 @@ import {
   quantumUniform,
 } from "./quantum";
 import {
+  TelegramApiError,
   answerCallbackQuery,
   editMessageText,
   escapeHtml,
@@ -30,6 +31,16 @@ interface LobbyPlayer {
 }
 
 const REJOIN_COOLDOWN_MS = 60_000;
+
+/**
+ * Adaptive countdown tick spacing to stay well under Telegram's 20 edits/min
+ * group rate limit even for 120s countdowns.
+ */
+function nextTickDelayMs(remainingMs: number): number {
+  if (remainingMs > 30_000) return 10_000;
+  if (remainingMs > 10_000) return 5_000;
+  return Math.min(3_000, Math.max(500, remainingMs));
+}
 
 interface RoomState {
   mode: PunishmentMode;
@@ -296,11 +307,67 @@ export class RouletteRoomDO extends DurableObject<Env> {
   async alarm(): Promise<void> {
     await this.enqueue(async () => {
       try {
-        await this.fireRound();
+        await this.handleAlarm();
       } catch (err) {
         console.error("Alarm error:", err);
       }
     });
+  }
+
+  private async handleAlarm(): Promise<void> {
+    const state = this.getState();
+    if (!state.active || !state.chat_id || state.fire_at === null) return;
+
+    const players = this.parsePlayers(state.players);
+    if (players.length < state.min_players) {
+      this.ctx.storage.sql.exec(
+        `UPDATE room_state SET fire_at = NULL WHERE id = 1`,
+      );
+      return;
+    }
+
+    const now = Date.now();
+    const remainingMs = state.fire_at - now;
+
+    if (remainingMs <= 400) {
+      await this.fireRound();
+      return;
+    }
+
+    let retryAfterMs = 0;
+    if (state.game_message_id) {
+      const text = this.renderLobby(
+        players,
+        state.min_players,
+        state.mode,
+        state.fire_at,
+      );
+      try {
+        await editMessageText(
+          this.env,
+          state.chat_id,
+          state.game_message_id,
+          text,
+          lobbyKeyboard(players.length),
+        );
+      } catch (err) {
+        if (err instanceof TelegramApiError && err.errorCode === 429) {
+          retryAfterMs = ((err.retryAfter ?? 5) + 1) * 1000;
+        }
+      }
+    }
+
+    const afterEditNow = Date.now();
+    const leftMs = state.fire_at - afterEditNow;
+    if (leftMs <= 400) {
+      await this.fireRound();
+      return;
+    }
+
+    const delayMs = Math.max(retryAfterMs, nextTickDelayMs(leftMs));
+    await this.ctx.storage.setAlarm(
+      Math.min(state.fire_at, afterEditNow + delayMs),
+    );
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -498,8 +565,11 @@ export class RouletteRoomDO extends DurableObject<Env> {
 
     let fireAt = state.fire_at;
     if (fireAt === null && players.length >= state.min_players) {
-      fireAt = Date.now() + state.countdown_seconds * 1000;
-      await this.ctx.storage.setAlarm(fireAt);
+      const countdownMs = state.countdown_seconds * 1000;
+      fireAt = now + countdownMs;
+      await this.ctx.storage.setAlarm(
+        Math.min(fireAt, now + nextTickDelayMs(countdownMs)),
+      );
     }
 
     if (callbackQueryId) {
